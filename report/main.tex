@@ -1,0 +1,81 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+
+\begin{document}
+
+\title{Zero-Shot vs. Few-Shot Chain-of-Thought Prompting Trade-offs for Code-Mixed Hate Speech Detection}
+
+\author{\IEEEauthorblockN{Research Benchmark}
+\IEEEauthorblockA{\textit{Code-Mixed Hate Speech Benchmark} \\
+\texttt{code-mixed-hate-speech-benchmark}}
+}
+
+\maketitle
+
+\begin{abstract}
+Detecting hate speech and offensive hostility in social media text remains challenging, particularly when balancing classification accuracy, inference latency, and structured output reliability. In this study, we benchmark a 5-fold TF-IDF + Logistic Regression baseline against Zero-Shot and 3-Shot Chain-of-Thought (CoT) prompting strategies using \texttt{llama-3.1-8b-instant} and \texttt{llama-3.3-70b-versatile} via the Groq API on a balanced 150-sample benchmark (\texttt{75} offensive, \texttt{75} non-offensive) derived from the public OLID dataset. Under the current API configuration, the TF-IDF + Logistic Regression baseline achieved an Accuracy of 0.5600 and Macro-F1 of 0.5599 at 0.04\,ms mean latency, whereas all four Groq LLM configurations encountered \texttt{404 model\_not\_found} errors across all 150 samples (150 JSON parse errors each), resulting in fallback Accuracy of 0.5000 and Macro-F1 of 0.3333. We document these empirical results, analyze three misclassified baseline examples, and outline future extensions to code-mixed Hinglish and Arabic-English social media text.
+\end{abstract}
+
+\begin{IEEEkeywords}
+hate speech detection, zero-shot prompting, chain-of-thought, TF-IDF, latency trade-offs, code-mixed text
+\end{IEEEkeywords}
+
+\section{Methodology}
+\subsection{Dataset Preparation}
+We constructed a balanced 150-sample evaluation set (\texttt{data/benchmark\_sample\_150.csv}) using \texttt{prepare\_data.py}. The script attempts to load \texttt{Neha-123/hinglish-hate-speech} from Hugging Face and falls back to \texttt{christophsonntag/OLID} when unavailable. After deduplication and label normalization (\texttt{0} = Non-Hate/Non-Offensive, \texttt{1} = Hate/Offensive), 75 samples per class were stratified-sampled with \texttt{random\_state=42}.
+
+\subsection{Models and Prompting Strategies}
+We evaluated:
+\begin{enumerate}
+    \item \textbf{Baseline}: 5-fold Stratified Cross-Validation with TF-IDF ($1$--$2$ n-grams, max 5,000 features) and Logistic Regression.
+    \item \textbf{Zero-Shot Prompting}: Strict JSON-output system prompt requesting \texttt{\{"label": 0|1, "confidence": float\}}.
+    \item \textbf{3-Shot Chain-of-Thought (CoT)}: System prompt with three annotated Hinglish examples (positive banter, explicit group hostility, and friendly slang such as \textit{gadha}) requesting step-by-step reasoning before the JSON label.
+\end{enumerate}
+Both prompting strategies were evaluated on \texttt{llama-3.1-8b-instant} and \texttt{llama-3.3-70b-versatile} via the Groq API at \texttt{temperature=0.0}.
+
+\section{Results}
+Table~\ref{tab:benchmark} summarizes Precision, Recall, Macro-F1, Mean Latency, P95 Latency, and JSON Parse Errors across all five configurations. Fig.~\ref{fig:tradeoff} illustrates the Macro-F1 and Accuracy-vs-Latency trade-offs.
+
+\begin{table}[htbp]
+\caption{Benchmark Results on Balanced 150-Sample Dataset}
+\begin{center}
+\begin{tabular}{llccccccc}
+\toprule
+\textbf{Model} & \textbf{Strategy} & \textbf{Acc} & \textbf{Prec} & \textbf{Rec} & \textbf{F1} & \textbf{Mean (ms)} & \textbf{P95 (ms)} & \textbf{Errors} \\
+\midrule
+tfidf\_logreg\_5fold & baseline & 0.5600 & 0.5600 & 0.5600 & 0.5599 & 0.04 & 0.05 & 0 \\
+llama-3.1-8b-instant & zero\_shot & 0.5000 & 0.2500 & 0.5000 & 0.3333 & 59.82 & 81.39 & 150 \\
+llama-3.1-8b-instant & few\_shot\_cot & 0.5000 & 0.2500 & 0.5000 & 0.3333 & 54.27 & 66.74 & 150 \\
+llama-3.3-70b-versatile & zero\_shot & 0.5000 & 0.2500 & 0.5000 & 0.3333 & 54.25 & 67.06 & 150 \\
+llama-3.3-70b-versatile & few\_shot\_cot & 0.5000 & 0.2500 & 0.5000 & 0.3333 & 52.56 & 60.25 & 150 \\
+\bottomrule
+\end{tabular}
+\label{tab:benchmark}
+\end{center}
+\end{table}
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{../results/f1_latency_tradeoff.png}}
+\caption{Macro-F1 comparison (left) and Accuracy vs. Mean Latency trade-off (right).}
+\label{fig:tradeoff}
+\end{figure}
+
+\section{Qualitative Error Analysis}
+We inspected misclassified examples from \texttt{results/sample\_errors.csv} produced by the TF-IDF + Logistic Regression baseline:
+\begin{itemize}
+    \item \textbf{ID 7 (False Negative, True=1, Pred=0)}: \textit{``@USER @USER They thought she would win so they could implement the last part of their plan to use the guillotines from China and blades from Mexico. \#MAGA...''} — Violent imagery (\textit{guillotines}, \textit{blades}) was missed by bag-of-words n-grams dominated by political hashtags.
+    \item \textbf{ID 22 (False Positive, True=0, Pred=1)}: \textit{``@USER \#AmazonPets This is bonnie she is 2 years old and very friendly she has been through the wars as she got attacked by another dog...''} — Benign pet story containing surface-level conflict tokens (\textit{wars}, \textit{attacked}) triggered a false positive.
+    \item \textbf{ID 29 (False Negative, True=1, Pred=0)}: \textit{``@USER I'm alright with this. If someone is dumb enough to try this then they deserve what ever they get. I can't wait to hear about the first AntiFa idiot to get blown away...''} — Implicit/idiomatic hostility (\textit{blown away}) was not captured by linear TF-IDF weights.
+\end{itemize}
+
+\section{Limitations}
+First, both target Groq model IDs (\texttt{llama-3.1-8b-instant} and \texttt{llama-3.3-70b-versatile}) returned \texttt{404 model\_not\_found} under the active API key, preventing live LLM inference in this run. Second, the fallback dataset (\texttt{christophsonntag/OLID}) consists primarily of English tweets rather than code-mixed Hinglish. Future work will re-run the benchmark with accessible Groq model IDs, evaluate on native Hinglish corpora, and extend the prompting and error-analysis framework to \textbf{Arabic-English code-mixed text} (Arabizi and MSA-English) where transliteration and dialectal banter pose similar moderation challenges.
+
+\end{document}
